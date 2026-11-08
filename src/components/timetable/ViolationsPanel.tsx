@@ -58,3 +58,4 @@ export const ViolationsPanel: React.FC<ViolationsPanelProps> = ({
   );
 };
 export default ViolationsPanel;
+

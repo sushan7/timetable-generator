@@ -125,3 +125,19 @@ All core text and background pairings have been mathematically verified against 
 - **NO Linear Gradients**: No purple-to-blue or rainbow gradient headers.
 - **NO Glassmorphic Blur**: No `backdrop-blur-md` on solid structural panels; clean, crisp solid backgrounds only.
 - **NO Hard-Coded Hex in Components**: All styling is 100% tokenized.
+
+---
+
+## 7. Responsive Header Rules (`PageHeader.tsx` & `TimetableHeader.tsx`)
+
+- **Breakpoint Threshold (`xl: 1280px`)**:
+  - **Below `xl` (< 1280px)**: The title block is given its own full-width row (`flex-col`). The actions block wraps cleanly beneath it, left-aligned, avoiding cramped title words or horizontal overflow.
+  - **From `xl` Up (≥ 1280px)**: Title block and actions block share a single row (`xl:flex-row xl:items-center xl:justify-between`). Actions align right (`xl:justify-end`).
+- **Title Block Resilience**: The title wrapper and text block must always carry `min-w-0 flex-1` so text wraps naturally by phrase rather than being crushed letter-by-letter or word-by-word.
+- **Actions Wrapper**: Must never use `shrink-0` as a whole; instead, use `min-w-0 flex flex-wrap items-center gap-2.5 xl:justify-end`.
+- **Decluttered Controls Grouping**:
+  - Secondary/meta controls (status badge, undo/redo, deterministic PRNG seed) are grouped into a compact cluster.
+  - Volatile inputs (such as random seeds) reside in an "Advanced" popover trigger or dropdown menu item, leaving visible only key operational triggers (`Generate Day`, `Generate Week`, `Check Timetable`, `Patch Absences`, and `Actions`).
+- **Day Tabs Alignment & Grid Edge**:
+  - On `md` and up (≥ 768px), tabs span the entire content container with mathematically equal widths (`flex-1 basis-0 min-w-0`), flush with the left and right bounding box of the header and schedule matrix.
+  - Below `md` (< 768px), tabs remain touch-accessible (`min-w-[100px] shrink-0`) in a horizontally scrollable container with hidden scrollbars, preventing page-level horizontal overflow.

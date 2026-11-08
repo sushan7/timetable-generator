@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Calendar,
   Play,
@@ -11,6 +11,7 @@ import {
   FileCheck,
   Download,
   AlertTriangle,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type {
   DayOfWeek,
@@ -76,6 +77,27 @@ export const TimetableHeader: React.FC<TimetableHeaderProps> = ({
   capacityAnalysis,
   onOpenCapacityModal,
 }) => {
+  const [isSeedPopoverOpen, setIsSeedPopoverOpen] = useState(false);
+  const seedPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isSeedPopoverOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (seedPopoverRef.current && !seedPopoverRef.current.contains(e.target as Node)) {
+        setIsSeedPopoverOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsSeedPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isSeedPopoverOpen]);
+
   return (
     <div className="space-y-3 no-export">
       {/* Top Header */}
@@ -85,65 +107,92 @@ export const TimetableHeader: React.FC<TimetableHeaderProps> = ({
         subtitle={`Generate, validate, and manage academic period assignments for ${currentDay}`}
         actions={
           <div className="flex items-center gap-2 flex-wrap no-export">
-            {/* Status indicator badge */}
-            <Badge
-              tone={currentStatus === 'Finalized' ? 'burgundy' : 'neutral'}
-              className="px-2.5 py-1 text-xs font-bold flex items-center gap-1.5 shadow-2xs"
-            >
-              {currentStatus === 'Finalized' ? <Lock className="w-3 h-3" /> : null}
-              <span>{currentStatus}</span>
-            </Badge>
-
-            {/* Undo / Redo */}
-            <div className="flex items-center rounded border border-border bg-surface">
-              <button
-                type="button"
-                onClick={onUndo}
-                disabled={historyLength === 0 || currentStatus === 'Finalized'}
-                className="p-1.5 text-ink-muted hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
+            {/* Status, Undo/Redo, and Seed Group */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Status indicator badge */}
+              <Badge
+                tone={currentStatus === 'Finalized' ? 'burgundy' : 'neutral'}
+                className="px-2.5 py-1 text-xs font-bold flex items-center gap-1.5 shadow-2xs"
               >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <div className="h-4 w-px bg-border" />
-              <button
-                type="button"
-                onClick={onRedo}
-                disabled={futureLength === 0 || currentStatus === 'Finalized'}
-                className="p-1.5 text-ink-muted hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                title="Redo (Ctrl+Y)"
-                aria-label="Redo"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-            </div>
+                {currentStatus === 'Finalized' ? <Lock className="w-3 h-3" /> : null}
+                <span>{currentStatus}</span>
+              </Badge>
 
-            {/* Advanced Seed Input (M1) */}
-            <div
-              className="flex items-center gap-1.5 no-export"
-              title="Optional seed for deterministic, reproducible generation"
-            >
-              <label htmlFor="timetable-seed-input" className="sr-only">
-                Random Seed
-              </label>
-              <input
-                id="timetable-seed-input"
-                type="number"
-                placeholder="Seed (opt)"
-                value={manualSeedInput}
-                onChange={e => setManualSeedInput(e.target.value)}
-                className="w-24 px-2 py-1.5 text-xs bg-surface border border-border rounded-md text-ink focus:outline-none focus:border-accent"
-                title="Enter custom PRNG seed for reproducible results"
-              />
-              {currentSeed !== undefined && (
-                <span
-                  className="text-[10px] text-ink-muted font-mono px-1.5 py-0.5 bg-surface-muted rounded border border-border"
-                  title="Last seed used for this timetable"
+              {/* Undo / Redo compact icon group */}
+              <div className="flex items-center rounded border border-border bg-surface shadow-2xs">
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={historyLength === 0 || currentStatus === 'Finalized'}
+                  className="p-1.5 text-ink-muted hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
                 >
-                  #{currentSeed}
-                </span>
-              )}
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <div className="h-3.5 w-px bg-border" />
+                <button
+                  type="button"
+                  onClick={onRedo}
+                  disabled={futureLength === 0 || currentStatus === 'Finalized'}
+                  className="p-1.5 text-ink-muted hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                  title="Redo (Ctrl+Y)"
+                  aria-label="Redo"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Advanced Seed Popover & #seed badge */}
+              <div className="relative inline-block" ref={seedPopoverRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsSeedPopoverOpen(!isSeedPopoverOpen)}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-mono bg-surface hover:bg-surface-muted text-ink-muted hover:text-ink rounded border border-border transition-colors cursor-pointer shadow-2xs"
+                  title="Configure deterministic PRNG seed"
+                  aria-expanded={isSeedPopoverOpen}
+                  aria-haspopup="true"
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-ink-muted shrink-0" />
+                  <span>{currentSeed !== undefined ? `#${currentSeed}` : 'Seed'}</span>
+                </button>
+
+                {isSeedPopoverOpen && (
+                  <div className="absolute left-0 xl:left-auto xl:right-0 top-full mt-1.5 w-64 p-3 bg-surface border border-border rounded-lg shadow-lg z-50 animate-in fade-in zoom-in-95 duration-100">
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-border">
+                      <span className="text-xs font-bold text-ink flex items-center gap-1.5">
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-accent" />
+                        Deterministic Seed
+                      </span>
+                      {manualSeedInput && (
+                        <button
+                          type="button"
+                          onClick={() => setManualSeedInput('')}
+                          className="text-[10px] text-ink-muted hover:text-burgundy underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <label htmlFor="timetable-seed-input" className="block text-[11px] text-ink-muted mb-1 font-medium">
+                      PRNG Seed (Optional)
+                    </label>
+                    <input
+                      id="timetable-seed-input"
+                      type="number"
+                      placeholder="e.g. 42"
+                      value={manualSeedInput}
+                      onChange={e => setManualSeedInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-canvas border border-border rounded-md text-ink focus:outline-none focus:border-accent"
+                      autoFocus
+                    />
+                    <p className="text-[10px] text-ink-muted mt-2 leading-relaxed">
+                      Setting a fixed seed guarantees identical generation results across runs.
+                      {currentSeed !== undefined && ` Last active seed was #${currentSeed}.`}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Secondary Action: Patch Absences */}
@@ -257,3 +306,4 @@ export const TimetableHeader: React.FC<TimetableHeaderProps> = ({
   );
 };
 export default TimetableHeader;
+

@@ -32,43 +32,45 @@ export default function DayTabs({
   };
 
   return (
-    <div
-      role="tablist"
-      aria-label="Academic Weekdays"
-      className="flex flex-wrap gap-1 bg-surface-muted p-1 rounded-md border border-border select-none"
-    >
-      {orderedDays.map((day, idx) => {
-        const active = currentDay === day;
-        const exists = hasData(day);
-        return (
-          <button
-            key={day}
-            type="button"
-            role="tab"
-            id={`timetable-tab-${day.toLowerCase()}`}
-            aria-controls={`timetable-panel-${day.toLowerCase()}`}
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => onSelect(day)}
-            onKeyDown={e => handleKeyDown(e, idx)}
-            className={`flex-1 min-w-[90px] px-3 py-1.5 rounded text-sm font-medium transition-colors duration-150 flex items-center justify-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-accent relative ${
-              active
-                ? 'bg-primary text-canvas shadow-2xs font-semibold after:absolute after:bottom-0 after:left-3 after:right-3 after:h-0.5 after:bg-accent after:rounded-full'
-                : 'text-ink-muted hover:bg-surface hover:text-ink'
-            }`}
-          >
-            <span>{day}</span>
-            {exists && (
-              <span
-                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
-                  active ? 'bg-accent' : 'bg-primary'
-                }`}
-                title="Schedule exists"
-              />
-            )}
-          </button>
-        );
-      })}
+    <div className="w-full overflow-hidden">
+      <div
+        role="tablist"
+        aria-label="Academic Weekdays"
+        className="w-full flex items-center overflow-x-auto md:overflow-visible [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden gap-1 bg-surface-muted p-1 rounded-md border border-border select-none"
+      >
+        {orderedDays.map((day, idx) => {
+          const active = currentDay === day;
+          const exists = hasData(day);
+          return (
+            <button
+              key={day}
+              type="button"
+              role="tab"
+              id={`timetable-tab-${day.toLowerCase()}`}
+              aria-controls={`timetable-panel-${day.toLowerCase()}`}
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onSelect(day)}
+              onKeyDown={e => handleKeyDown(e, idx)}
+              className={`flex-1 basis-0 min-w-[100px] md:min-w-0 px-3 py-1.5 rounded text-sm font-medium transition-colors duration-150 flex items-center justify-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-accent relative shrink-0 md:shrink ${
+                active
+                  ? 'bg-primary text-canvas shadow-2xs font-semibold after:absolute after:bottom-0 after:left-3 after:right-3 after:h-0.5 after:bg-accent after:rounded-full'
+                  : 'text-ink-muted hover:bg-surface hover:text-ink'
+              }`}
+            >
+              <span>{day}</span>
+              {exists && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                    active ? 'bg-accent' : 'bg-primary'
+                  }`}
+                  title="Schedule exists"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
