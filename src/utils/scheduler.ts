@@ -86,7 +86,7 @@ export const calculateWeeklyQuotas = (
 ): Record<string, number> => {
   const subjects = batch.subjects.map(s => ({
     subject: normalizeSubj(s.subject),
-    weight: Math.max(1, s.count || 1),
+    weight: Math.max(0.1, typeof s.count === 'number' && !isNaN(s.count) && s.count > 0 ? s.count : 1),
   }));
 
   const activePeriodsPerDay = batch.periods.filter(p => p && p.startTime && p.endTime).length || 6;

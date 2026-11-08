@@ -14,6 +14,8 @@ import {
   BookOpen,
   Save,
   AlertTriangle,
+  Scale,
+  HelpCircle,
 } from 'lucide-react';
 import type { Batch, PeriodTiming, BatchSubject } from '../types';
 import { storage } from '../utils/storage';
@@ -24,7 +26,8 @@ import {
   checkBatchRoomClashes,
   type TimetableOverlapConflict,
 } from '../utils/validation';
-import { inferSubjectCategory } from '../utils/seedData';
+import { inferSubjectCategory, getDefaultSubjectWeights, DEFAULT_SUBJECTS } from '../utils/seedData';
+import { calculateWeeklyQuotas, normalizeSubj } from '../utils/scheduler';
 import PageHeader from '../components/ui/PageHeader';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
@@ -45,14 +48,8 @@ const DEFAULT_PERIODS: PeriodTiming[] = [
   { startTime: '', endTime: '' },
 ];
 
-const DEFAULT_BATCH_SUBJECTS: BatchSubject[] = [
-  { subject: 'Physics', count: 2, category: 'Core' },
-  { subject: 'Chemistry', count: 2, category: 'Core' },
-  { subject: 'Mathematics', count: 1, category: 'Core' },
-  { subject: 'Biology', count: 1, category: 'Core' },
-  { subject: 'English', count: 2, category: 'Language' },
-  { subject: 'K/H/S', count: 2, category: 'Language' },
-];
+// Standard default subjects (A1: 2-2-2-2-1-1)
+const DEFAULT_BATCH_SUBJECTS: BatchSubject[] = DEFAULT_SUBJECTS;
 
 export default function Batches() {
   const { toast } = useToast();
@@ -83,6 +80,29 @@ export default function Batches() {
 
   // Delete confirmation modal state
   const [batchToDelete, setBatchToDelete] = useState<Batch | null>(null);
+
+  // Standard Weights Modal State (A2)
+  const [isStandardWeightsModalOpen, setIsStandardWeightsModalOpen] = useState(false);
+  const [standardWeightsPreview, setStandardWeightsPreview] = useState<ReturnType<typeof storage.previewStandardWeights> | null>(null);
+
+  const handleOpenStandardWeightsModal = () => {
+    const preview = storage.previewStandardWeights();
+    setStandardWeightsPreview(preview);
+    setIsStandardWeightsModalOpen(true);
+  };
+
+  const handleConfirmApplyStandardWeights = () => {
+    const res = storage.applyStandardWeightsToAllBatches();
+    setBatches(storage.getBatches());
+    setIsStandardWeightsModalOpen(false);
+    if (res.batchesChanged > 0) {
+      toast.success(
+        `Applied standard weights to ${res.batchesChanged} batches (${res.subjectsChanged} subjects updated).`
+      );
+    } else {
+      toast.info('All batches already have standard weights applied.');
+    }
+  };
 
   // Timing Overlap Report State (H6)
   const [timingOverlapReport, setTimingOverlapReport] = useState<TimetableOverlapConflict[] | null>(null);
@@ -338,9 +358,10 @@ export default function Batches() {
       return;
     }
     const category = inferSubjectCategory(trimmed);
-    setModalSubjects([...modalSubjects, { subject: trimmed, count: Math.max(1, newSubjCount), category }]);
+    const count = Math.min(5, Math.max(0.5, Math.round(newSubjCount * 100) / 100));
+    setModalSubjects([...modalSubjects, { subject: trimmed, count, category }]);
     setNewSubjName('');
-    setNewSubjCount(1);
+    setNewSubjCount(2);
     setError(null);
   };
 
@@ -350,8 +371,14 @@ export default function Batches() {
 
   const handleSubjectWeightChange = (subjIndex: number, newCount: number) => {
     setModalSubjects(
-      modalSubjects.map((s, idx) => (idx === subjIndex ? { ...s, count: Math.max(1, newCount) } : s))
+      modalSubjects.map((s, idx) => (idx === subjIndex ? { ...s, count: Math.min(5, Math.max(0.5, Math.round(newCount * 100) / 100)) } : s))
     );
+  };
+
+  const handleResetModalSubjectsToStandard = () => {
+    const standardized = getDefaultSubjectWeights(modalSubjects);
+    setModalSubjects(standardized);
+    toast.info('Standardized subject weights for this batch.');
   };
 
   // Import handler using ExcelJS or JSON
@@ -386,11 +413,22 @@ export default function Batches() {
             roomNumber: String(item.roomNumber || '-').trim(),
             periods,
             subjects: Array.isArray(item.subjects) && item.subjects.length > 0
-              ? item.subjects.map((s: BatchSubject) => ({
-                  subject: s.subject,
-                  count: s.count || 1,
-                  category: s.category || inferSubjectCategory(s.subject),
-                }))
+              ? (() => {
+                  const hasMissingWeight = item.subjects.some((s: BatchSubject) => !s.count || s.count <= 0);
+                  if (hasMissingWeight) {
+                    const defaultWeights = getDefaultSubjectWeights(item.subjects);
+                    return item.subjects.map((s: BatchSubject, idx: number) => ({
+                      subject: s.subject,
+                      count: s.count && s.count > 0 ? s.count : defaultWeights[idx].count,
+                      category: s.category || defaultWeights[idx].category,
+                    }));
+                  }
+                  return item.subjects.map((s: BatchSubject) => ({
+                    subject: s.subject,
+                    count: typeof s.count === 'number' && s.count > 0 ? s.count : 2,
+                    category: s.category || inferSubjectCategory(s.subject),
+                  }));
+                })()
               : DEFAULT_BATCH_SUBJECTS,
           });
         }
@@ -516,6 +554,14 @@ export default function Batches() {
               ref={fileInputRef}
               onChange={handleImport}
             />
+            <Button
+              variant="outline"
+              icon={<Scale className="w-4 h-4" />}
+              onClick={handleOpenStandardWeightsModal}
+              title="Apply standard weights (2-2-2-2-1-1) across all saved batches"
+            >
+              Apply standard weights to all batches
+            </Button>
             <Button
               variant="secondary"
               icon={<Upload className="w-4 h-4" />}
@@ -673,9 +719,21 @@ export default function Batches() {
                           </span>
                         </td>
                         <td className="p-3.5">
-                          <span className="text-xs text-ink-muted">
-                            {subjectCount} subjects
-                          </span>
+                          {(() => {
+                            const targets = calculateWeeklyQuotas(batch, 6);
+                            const subjList = batch.subjects && batch.subjects.length > 0 ? batch.subjects : DEFAULT_BATCH_SUBJECTS;
+                            return (
+                              <div
+                                className="text-xs text-ink cursor-help"
+                                title={`Relative weekly weights (x2 gets twice the periods of x1):\n${subjList.map(s => `${s.subject} x${s.count}`).join(', ')}\n\nTarget/week: ${Object.entries(targets).map(([subj, t]) => `${subj} ${t}`).join(', ')}`}
+                              >
+                                <span className="font-semibold text-ink">{subjectCount} subjects</span>
+                                <span className="text-[11px] text-ink-muted block mt-0.5 truncate max-w-[200px]">
+                                  {subjList.map(s => `${s.subject.slice(0, 4)} x${s.count}`).join(' · ')}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="p-3.5 text-right space-x-1 whitespace-nowrap">
                           <Button
@@ -732,25 +790,56 @@ export default function Batches() {
                                 </div>
                               </div>
 
-                              {/* Subjects Curriculum */}
+                              {/* Subjects Curriculum (A3) */}
                               <div>
-                                <div className="flex items-center gap-1.5 mb-2.5 text-xs font-bold text-ink uppercase tracking-wide">
-                                  <BookOpen className="w-3.5 h-3.5 text-primary" />
-                                  <span>Curriculum & Weights</span>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-ink uppercase tracking-wide">
+                                    <BookOpen className="w-3.5 h-3.5 text-primary" />
+                                    <span>Curriculum & Weights</span>
+                                  </div>
+                                  <span className="text-[11px] text-ink-muted inline-flex items-center gap-1" title="A weight of x2 receives twice the teaching slots of x1 over the 6-day cycle">
+                                    <HelpCircle className="w-3.5 h-3.5 text-accent" />
+                                    <span>Relative weekly weight: x2 gets twice the periods of x1</span>
+                                  </span>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                  {(batch.subjects || DEFAULT_BATCH_SUBJECTS).map((s, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface border border-border text-xs text-ink"
-                                    >
-                                      <span className="font-semibold">{s.subject}</span>
-                                      <Badge tone={s.category === 'Core' ? 'burgundy' : 'gold'}>
-                                        {s.category || 'Core'}
-                                      </Badge>
-                                      <span className="text-[11px] text-ink-muted">wt: {s.count}</span>
-                                    </span>
-                                  ))}
+                                  {(() => {
+                                    const subjList = batch.subjects && batch.subjects.length > 0 ? batch.subjects : DEFAULT_BATCH_SUBJECTS;
+                                    const targets = calculateWeeklyQuotas(batch, 6);
+                                    return subjList.map((s, idx) => {
+                                      const target = targets[normalizeSubj(s.subject)] ?? 0;
+                                      return (
+                                        <span
+                                          key={idx}
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface border border-border text-xs text-ink shadow-2xs"
+                                          title={`Relative weekly weight: x${s.count} gets ${s.count === 2 ? 'twice the periods of x1' : `${s.count}x relative share`}. Resulting weekly target: ${target} periods.`}
+                                        >
+                                          <span className="font-semibold">{s.subject}</span>
+                                          <span className="font-bold text-accent">x{s.count}</span>
+                                          <Badge tone={s.category === 'Core' ? 'burgundy' : s.category === 'Language' ? 'gold' : 'neutral'} className="text-[10px] py-0 px-1">
+                                            {s.category || 'Core'}
+                                          </Badge>
+                                          <span className="text-[11px] text-ink-muted bg-surface-muted px-1.5 py-0.2 rounded border border-border">
+                                            {target}/wk
+                                          </span>
+                                        </span>
+                                      );
+                                    });
+                                  })()}
+                                </div>
+                                <div className="mt-2 text-xs text-ink-muted bg-surface-muted/60 p-2 rounded border border-border/60 flex items-center justify-between flex-wrap gap-2">
+                                  <span className="font-medium text-ink">
+                                    <strong>Target/week:</strong>{' '}
+                                    {(() => {
+                                      const targets = calculateWeeklyQuotas(batch, 6);
+                                      return Object.entries(targets)
+                                        .map(([subj, t]) => `${subj} ${t}`)
+                                        .join(', ');
+                                    })()}
+                                  </span>
+                                  <span className="text-[11px] text-ink-muted">
+                                    Total {batch.periods.filter(p => p.startTime && p.endTime).length * 6} periods/week
+                                  </span>
                                 </div>
                               </div>
                             </div>
@@ -927,10 +1016,20 @@ export default function Batches() {
           {/* Curriculum Subjects */}
           <div className="border-t border-border pt-4 space-y-3">
             <div className="flex justify-between items-center">
-              <label className="text-xs font-bold text-ink uppercase tracking-wide">
-                Assigned Subjects & Relative Weights
-              </label>
-              <span className="text-[11px] text-ink-muted">Weights determine weekly distribution ratio</span>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-ink uppercase tracking-wide">
+                  Assigned Subjects & Relative Weights
+                </label>
+                <button
+                  type="button"
+                  onClick={handleResetModalSubjectsToStandard}
+                  className="text-[11px] text-accent hover:underline font-semibold"
+                  title="Reset to standard weights: Core = 2, Language group = 2 (split equally), Other = 2"
+                >
+                  Standardize weights
+                </button>
+              </div>
+              <span className="text-[11px] text-ink-muted">Weights 0.5 – 5.0 (decimals allowed)</span>
             </div>
 
             <div className="space-y-2">
@@ -941,7 +1040,7 @@ export default function Batches() {
                 >
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm text-ink">{s.subject}</span>
-                    <Badge tone={s.category === 'Core' ? 'burgundy' : 'gold'}>
+                    <Badge tone={s.category === 'Core' ? 'burgundy' : s.category === 'Language' ? 'gold' : 'neutral'}>
                       {s.category || 'Core'}
                     </Badge>
                   </div>
@@ -951,11 +1050,15 @@ export default function Batches() {
                       <input
                         id={`subject-weight-${idx}`}
                         type="number"
-                        min={1}
-                        max={10}
+                        min={0.5}
+                        max={5}
+                        step={0.1}
                         value={s.count}
-                        onChange={e => handleSubjectWeightChange(idx, parseInt(e.target.value) || 1)}
-                        className="w-14 px-2 py-1 text-xs border border-border rounded bg-surface-muted text-center font-bold text-ink focus:border-accent outline-none"
+                        onChange={e => {
+                          const val = parseFloat(e.target.value);
+                          handleSubjectWeightChange(idx, isNaN(val) ? 0.5 : val);
+                        }}
+                        className="w-16 px-2 py-1 text-xs border border-border rounded bg-surface-muted text-center font-bold text-ink focus:border-accent outline-none"
                       />
                     </label>
                     <button
@@ -982,11 +1085,15 @@ export default function Batches() {
               />
               <input
                 type="number"
-                min={1}
-                max={10}
+                min={0.5}
+                max={5}
+                step={0.1}
                 placeholder="Wt"
                 value={newSubjCount}
-                onChange={e => setNewSubjCount(parseInt(e.target.value) || 1)}
+                onChange={e => {
+                  const val = parseFloat(e.target.value);
+                  setNewSubjCount(isNaN(val) ? 2 : val);
+                }}
                 className="w-16 px-2 py-1.5 border border-border rounded text-xs bg-surface text-ink text-center outline-none focus:border-accent"
               />
               <Button size="sm" variant="secondary" icon={<Plus className="w-3.5 h-3.5" />} onClick={handleAddSubjectToModal}>
@@ -1065,6 +1172,87 @@ export default function Batches() {
               </div>
             ))}
           </div>
+        </div>
+      </Modal>
+
+      {/* Standard Weights Preview & Apply Modal (A2) */}
+      <Modal
+        isOpen={isStandardWeightsModalOpen}
+        onClose={() => setIsStandardWeightsModalOpen(false)}
+        title="Apply Standard Weights to All Batches"
+        subtitle="Standardize curriculum weights (Core = 2, Language group = 2 divided equally, Other = 2)"
+        maxWidth="xl"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" onClick={() => setIsStandardWeightsModalOpen(false)}>
+              Cancel
+            </Button>
+            {standardWeightsPreview && standardWeightsPreview.batchesChanged > 0 && (
+              <Button
+                variant="primary"
+                icon={<Scale className="w-4 h-4" />}
+                onClick={handleConfirmApplyStandardWeights}
+              >
+                Apply to {standardWeightsPreview.batchesChanged} Batch{standardWeightsPreview.batchesChanged !== 1 ? 'es' : ''}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="p-3 bg-surface-muted rounded border border-border text-xs text-ink space-y-1">
+            <p className="font-semibold text-primary">Standard Weighting Rule (A1):</p>
+            <ul className="list-disc pl-4 space-y-0.5 text-ink-muted">
+              <li>Each Core subject (Physics, Chemistry, Mathematics, Biology) gets relative weight <strong>2</strong>.</li>
+              <li>The Language group as a whole counts as one share of <strong>2</strong>, divided equally among the batch's language subjects (e.g. English 1, K/H/S 1 for two languages; 2 for single language; 0.67 for three).</li>
+              <li>"Other" subjects (e.g. Computer Science) get relative weight <strong>2</strong>.</li>
+            </ul>
+          </div>
+
+          {standardWeightsPreview && standardWeightsPreview.batchesChanged === 0 ? (
+            <div className="p-4 text-center bg-surface-muted/50 rounded border border-border space-y-1">
+              <CheckCircle2 className="w-6 h-6 text-accent mx-auto" />
+              <p className="text-sm font-semibold text-ink">All batches already adhere to standard weights</p>
+              <p className="text-xs text-ink-muted">No subject weights need updating across {batches.length} batches.</p>
+            </div>
+          ) : standardWeightsPreview ? (
+            <div className="space-y-3">
+              <div className="p-3 bg-accent-soft/70 border border-accent/40 rounded text-xs text-ink font-semibold flex items-center justify-between">
+                <span>Updates summary:</span>
+                <span>
+                  <strong>{standardWeightsPreview.batchesChanged}</strong> batch{standardWeightsPreview.batchesChanged !== 1 ? 'es' : ''} affected · <strong>{standardWeightsPreview.subjectsChanged}</strong> subject weight{standardWeightsPreview.subjectsChanged !== 1 ? 's' : ''} to update
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-ink uppercase tracking-wide block">
+                  Preview of Changes (Sample Batches)
+                </span>
+                <div className="max-h-60 overflow-y-auto border border-border rounded divide-y divide-border text-xs">
+                  {standardWeightsPreview.changes.slice(0, 4).map(ch => (
+                    <div key={ch.batchId} className="p-2.5 space-y-1 bg-surface">
+                      <div className="font-bold text-ink">{ch.batchName}</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="text-ink-muted">
+                          <span className="font-semibold text-ink/70">Before:</span>{' '}
+                          {ch.before.map(s => `${s.subject} x${s.count}`).join(', ')}
+                        </div>
+                        <div className="text-accent font-medium">
+                          <span className="font-semibold text-primary">Standardized:</span>{' '}
+                          {ch.after.map(s => `${s.subject} x${s.count}`).join(', ')}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {standardWeightsPreview.changes.length > 4 && (
+                    <div className="p-2 text-center text-[11px] text-ink-muted italic bg-surface-muted/40">
+                      + {standardWeightsPreview.changes.length - 4} more batch(es) will be updated with standard weights
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       </Modal>
     </div>

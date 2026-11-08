@@ -1,6 +1,8 @@
 import type {
   Faculty,
   Batch,
+  BatchSubject,
+  SubjectCategory,
   SchedulerSettings,
   AuditLog,
   AuditLogAction,
@@ -12,7 +14,13 @@ import type {
   UnfilledSlot,
 } from '../types';
 import { WEEKDAYS } from '../types';
-import { initialFaculty, initialBatches, inferSubjectCategory, DEFAULT_SUBJECT_CATEGORIES } from './seedData';
+import {
+  initialFaculty,
+  initialBatches,
+  inferSubjectCategory,
+  DEFAULT_SUBJECT_CATEGORIES,
+  getDefaultSubjectWeights,
+} from './seedData';
 import { normalizeTimeToHHmm } from './validation';
 
 export const SCHEMA_VERSION = 4;
@@ -28,8 +36,8 @@ export const KEYS = {
 };
 
 export const defaultSettings: SchedulerSettings = {
-  pcmbWeight: 60,
-  languageWeight: 40,
+  pcmbWeight: 80,
+  languageWeight: 20,
   maxDailyPeriods: 4,
   weekStartDay: 'Monday',
   enableGapOptimization: true,
@@ -598,6 +606,118 @@ export const storage = {
       console.error('deleteBatch failed:', e);
       return { success: false, facultyUnassigned: 0 };
     }
+  },
+
+  previewStandardWeights: (customCategories?: Record<string, SubjectCategory>): {
+    batchesChanged: number;
+    subjectsChanged: number;
+    changes: {
+      batchId: string;
+      batchName: string;
+      before: BatchSubject[];
+      after: BatchSubject[];
+    }[];
+  } => {
+    const batches = storage.getBatches();
+    const changes: {
+      batchId: string;
+      batchName: string;
+      before: BatchSubject[];
+      after: BatchSubject[];
+    }[] = [];
+
+    let totalSubjectsChanged = 0;
+
+    batches.forEach(batch => {
+      const currentSubjects = batch.subjects || [];
+      const standardized = getDefaultSubjectWeights(currentSubjects, customCategories);
+
+      let batchChanged = false;
+      standardized.forEach((st, idx) => {
+        const curr = currentSubjects[idx];
+        if (!curr || Math.abs(curr.count - st.count) > 0.001 || curr.category !== st.category) {
+          batchChanged = true;
+          totalSubjectsChanged++;
+        }
+      });
+
+      if (batchChanged) {
+        changes.push({
+          batchId: batch.id,
+          batchName: batch.name,
+          before: currentSubjects.map(s => ({ ...s })),
+          after: standardized,
+        });
+      }
+    });
+
+    return {
+      batchesChanged: changes.length,
+      subjectsChanged: totalSubjectsChanged,
+      changes,
+    };
+  },
+
+  applyStandardWeightsToAllBatches: (customCategories?: Record<string, SubjectCategory>): {
+    batchesChanged: number;
+    subjectsChanged: number;
+    changes: {
+      batchId: string;
+      batchName: string;
+      before: BatchSubject[];
+      after: BatchSubject[];
+    }[];
+  } => {
+    const batches = storage.getBatches();
+    const changes: {
+      batchId: string;
+      batchName: string;
+      before: BatchSubject[];
+      after: BatchSubject[];
+    }[] = [];
+
+    let totalSubjectsChanged = 0;
+
+    const updatedBatches = batches.map(batch => {
+      const currentSubjects = batch.subjects || [];
+      const standardized = getDefaultSubjectWeights(currentSubjects, customCategories);
+
+      let batchChanged = false;
+      standardized.forEach((st, idx) => {
+        const curr = currentSubjects[idx];
+        if (!curr || Math.abs(curr.count - st.count) > 0.001 || curr.category !== st.category) {
+          batchChanged = true;
+          totalSubjectsChanged++;
+        }
+      });
+
+      if (batchChanged) {
+        changes.push({
+          batchId: batch.id,
+          batchName: batch.name,
+          before: currentSubjects.map(s => ({ ...s })),
+          after: standardized,
+        });
+        return {
+          ...batch,
+          subjects: standardized,
+        };
+      }
+      return batch;
+    });
+
+    if (changes.length > 0) {
+      storage.setBatches(updatedBatches);
+      storage.logAuditAction('BATCH_UPDATE', {
+        reason: `Standardized subject weights (2-2-2-2-1-1) across ${changes.length} batches (${totalSubjectsChanged} subject weights updated).`,
+      });
+    }
+
+    return {
+      batchesChanged: changes.length,
+      subjectsChanged: totalSubjectsChanged,
+      changes,
+    };
   },
 
   // --- Settings ---

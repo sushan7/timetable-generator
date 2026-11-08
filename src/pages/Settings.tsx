@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { SchedulerSettings, BackupData, SubjectCategory, DayOfWeek } from '../types';
 import { storage, defaultSettings } from '../utils/storage';
-import { calculateDetailedCapacityAnalysis } from '../utils/scheduler';
+import { calculateDetailedCapacityAnalysis, calculateWeeklyQuotas } from '../utils/scheduler';
 import { inferSubjectCategory } from '../utils/seedData';
 import AuditLogView from '../components/AuditLogView';
 import PageHeader from '../components/ui/PageHeader';
@@ -60,6 +60,30 @@ export default function SettingsView() {
 
   const batches = useMemo(() => storage.getBatches(), []);
   const faculty = useMemo(() => storage.getFaculty(), []);
+
+  // Effective mix computed from current batch subject quotas (A4)
+  const effectiveBatchMix = useMemo(() => {
+    let coreCount = 0;
+    let langCount = 0;
+    let otherCount = 0;
+
+    batches.forEach(b => {
+      const targets = calculateWeeklyQuotas(b, 6);
+      Object.entries(targets).forEach(([subj, count]) => {
+        const cat = inferSubjectCategory(subj, settings.subjectCategories);
+        if (cat === 'Core') coreCount += count;
+        else if (cat === 'Language') langCount += count;
+        else otherCount += count;
+      });
+    });
+
+    const total = coreCount + langCount + otherCount;
+    const corePct = total > 0 ? Math.round((coreCount / total) * 100) : 80;
+    const langPct = total > 0 ? Math.round((langCount / total) * 100) : 20;
+    const otherPct = total > 0 ? Math.max(0, 100 - corePct - langPct) : 0;
+
+    return { corePct, langPct, otherPct, total };
+  }, [batches, settings.subjectCategories]);
 
   const [newSubjName, setNewSubjName] = useState('');
   const [newSubjCategory, setNewSubjCategory] = useState<SubjectCategory>('Other');
@@ -328,10 +352,10 @@ export default function SettingsView() {
             <form onSubmit={handleSave} className="space-y-6">
               <div>
                 <h3 className="text-base font-bold text-ink leading-snug">
-                  Curriculum Distribution Weights
+                  Target Mix & Curriculum Ratio
                 </h3>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Controls target ratio between core PCMB science lectures and language/elective classes.
+                  Target mix (informational / tie-breaker). Per-batch subject weights are the single source of truth for weekly quotas.
                 </p>
               </div>
 
@@ -345,7 +369,7 @@ export default function SettingsView() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-1">
                   <label htmlFor="settings-pcmb-weight" className="text-xs font-semibold text-ink">
-                    Core Science (PCMB) Weight (%)
+                    Core Science (PCMB) Target Mix (%)
                   </label>
                   <input
                     id="settings-pcmb-weight"
@@ -357,13 +381,13 @@ export default function SettingsView() {
                     className="w-full px-3 py-2 border border-border rounded-md text-sm bg-surface focus:border-accent outline-none text-ink"
                   />
                   <p className="text-xs text-ink-muted">
-                    Target allocation share for Physics, Chemistry, Math & Biology.
+                    Informational reference share for Physics, Chemistry, Math & Biology.
                   </p>
                 </div>
 
                 <div className="space-y-1">
                   <label htmlFor="settings-language-weight" className="text-xs font-semibold text-ink">
-                    Language & Elective Weight (%)
+                    Language & Elective Target Mix (%)
                   </label>
                   <input
                     id="settings-language-weight"
@@ -375,26 +399,40 @@ export default function SettingsView() {
                     className="w-full px-3 py-2 border border-border rounded-md text-sm bg-surface focus:border-accent outline-none text-ink"
                   />
                   <p className="text-xs text-ink-muted">
-                    Target allocation share for English, K/H/S, and second languages.
+                    Informational reference share for English, K/H/S, and second languages.
                   </p>
                 </div>
               </div>
 
-              {/* Normalized percentage helper text (M7) */}
+              {/* Target mix vs Effective mix from batches (A4) */}
               {(() => {
                 const totalWeight = (settings.pcmbWeight || 0) + (settings.languageWeight || 0);
                 const corePct = totalWeight > 0 ? Math.round((settings.pcmbWeight / totalWeight) * 100) : 0;
                 const langPct = totalWeight > 0 ? 100 - corePct : 0;
                 return (
-                  <div className="p-2.5 bg-surface-muted rounded border border-border text-xs flex items-center justify-between">
-                    <span className="text-ink-muted">Normalized Distribution Target:</span>
-                    <span className="font-semibold text-ink">
-                      {totalWeight > 0 ? (
-                        <>Core {corePct}% · Languages {langPct}%</>
-                      ) : (
-                        <span className="text-burgundy">Both weights cannot be 0</span>
-                      )}
-                    </span>
+                  <div className="p-3 bg-surface-muted rounded border border-border text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-ink-muted font-medium">Configured Target Mix (Tie-breaker):</span>
+                      <span className="font-bold text-ink">
+                        {totalWeight > 0 ? (
+                          <>Core {corePct}% · Languages {langPct}%</>
+                        ) : (
+                          <span className="text-burgundy">Both weights cannot be 0</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-border/60 pt-2">
+                      <span className="text-ink-muted font-medium">
+                        Effective Mix Computed from Batches ({batches.length} batches):
+                      </span>
+                      <span className="font-bold text-ink">
+                        Core {effectiveBatchMix.corePct}% · Languages {effectiveBatchMix.langPct}%
+                        {effectiveBatchMix.otherPct > 0 ? ` · Other ${effectiveBatchMix.otherPct}%` : ''}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-ink-muted mt-0.5">
+                      Standard batch weights (2-2-2-2-1-1) produce an 80% Core / 20% Language distribution. Per-batch subject weights govern weekly quotas directly.
+                    </p>
                   </div>
                 );
               })()}

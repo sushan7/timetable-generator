@@ -1,5 +1,6 @@
 import { Building2, Users, RefreshCw } from 'lucide-react';
 import type { Batch, Allocation, UnfilledSlot, FrozenViolation } from '../../types';
+import { calculateWeeklyQuotas, normalizeSubj } from '../../utils/scheduler';
 import Badge from '../ui/Badge';
 import AllocationCell from './AllocationCell';
 
@@ -118,6 +119,18 @@ export default function SectionTable({
                     {batch.yearCategory}
                   </Badge>
                 </div>
+                <div
+                  className="mt-1 flex items-center gap-1 flex-wrap text-[11px] text-ink-muted cursor-help"
+                  title="Relative weekly weight: x2 gets twice the periods of x1"
+                >
+                  <span className="font-semibold text-ink">Target/week:</span>{' '}
+                  {(() => {
+                    const targets = calculateWeeklyQuotas(batch, 6);
+                    return Object.entries(targets)
+                      .map(([subj, t]) => `${subj} ${t}`)
+                      .join(', ');
+                  })()}
+                </div>
               </div>
             </div>
 
@@ -232,6 +245,33 @@ export default function SectionTable({
                     <span className="text-xs text-ink-muted font-medium">
                       Room {batch.roomNumber || '-'}
                     </span>
+                  </div>
+
+                  {/* Labelled chips with weekly targets (A3) */}
+                  <div
+                    className="mt-2 flex items-center gap-1 flex-wrap cursor-help"
+                    title={(() => {
+                      const targets = calculateWeeklyQuotas(batch, 6);
+                      return `Relative weekly weight: x2 gets twice the periods of x1.\nTarget/week: ${Object.entries(targets).map(([s, t]) => `${s} ${t}`).join(', ')}`;
+                    })()}
+                  >
+                    {(() => {
+                      const targets = calculateWeeklyQuotas(batch, 6);
+                      return (batch.subjects || []).map((s, idx) => {
+                        const target = targets[normalizeSubj(s.subject)] ?? 0;
+                        return (
+                          <span
+                            key={idx}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-surface-muted text-ink-muted border border-border inline-flex items-center gap-0.5"
+                            title={`${s.subject} weight x${s.count}. Weekly target: ${target} periods.`}
+                          >
+                            <span className="font-semibold text-ink">{s.subject}</span>
+                            <span className="text-accent font-bold">x{s.count}</span>
+                            <span className="text-ink-muted font-normal">({target})</span>
+                          </span>
+                        );
+                      });
+                    })()}
                   </div>
                 </th>
 

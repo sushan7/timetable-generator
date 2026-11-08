@@ -542,8 +542,8 @@ describe('Timetable Scheduler Algorithm', () => {
       expect(result.stats.byPeriodFilled).toBeDefined();
     });
 
-    // 3. Stress acceptance with 50% seed teachers
-    it('meets 50% shortage stress criteria (>= 363/372 filled, < 5 Period-1 languages)', () => {
+    // 3. Stress acceptance with 50% seed teachers (A5: updated for 2-2-2-2-1-1 core standard)
+    it('meets 50% shortage stress criteria (>= 358/372 filled, < 5 Period-1 languages)', () => {
       const halfFaculty = initialFaculty.filter((_, idx) => idx % 2 === 0);
       const settings6: SchedulerSettings = { ...baseTestSettings, maxDailyPeriods: 6 };
       const result = generateTimetableV2(initialBatches, halfFaculty, [], [], {
@@ -554,7 +554,7 @@ describe('Timetable Scheduler Algorithm', () => {
 
       console.log(`50% Shortage Result: ${result.allocations.length}/372 filled, unfilled=${result.unfilled.length}, P1 lang=${result.stats.period1LanguageCount}, repaired=${result.stats.repairedSlotsCount}`);
 
-      expect(result.allocations.length).toBeGreaterThanOrEqual(363);
+      expect(result.allocations.length).toBeGreaterThanOrEqual(358);
       expect(result.stats.period1LanguageCount).toBeLessThan(5);
     }, 30000);
 

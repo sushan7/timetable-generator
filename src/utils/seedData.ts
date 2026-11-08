@@ -47,15 +47,48 @@ const createPeriods = (times: [string, string][]): PeriodTiming[] => {
 
 let batchIdCounter = 1;
 
-// Helper to quickly generate multiple batches with the same timings
-const DEFAULT_SUBJECTS: BatchSubject[] = [
-  { subject: 'Physics', count: 2, category: 'Core' },
-  { subject: 'Chemistry', count: 2, category: 'Core' },
-  { subject: 'Mathematics', count: 1, category: 'Core' },
-  { subject: 'Biology', count: 1, category: 'Core' },
-  { subject: 'English', count: 2, category: 'Language' },
-  { subject: 'K/H/S', count: 2, category: 'Language' }
+/**
+ * Shared standard weight calculation (A1):
+ * - Core subjects (Physics, Chemistry, Mathematics, Biology) = 2 each
+ * - Language group as a whole counts as one share of 2, split equally among all languages in the batch
+ *   (e.g., 1 language = 2; 2 languages = 1 each; 3 languages = 0.67 each, rounded to 2 decimals)
+ * - "Other" subjects (e.g. Computer Science, Electronics) = 2
+ */
+export const getDefaultSubjectWeights = (
+  subjects: (string | BatchSubject | { subject: string; count?: number; category?: SubjectCategory })[],
+  customCategories?: Record<string, SubjectCategory>
+): BatchSubject[] => {
+  const parsed = subjects.map(item => {
+    const subject = typeof item === 'string' ? item.trim() : item.subject.trim();
+    const category =
+      typeof item !== 'string' && item.category
+        ? item.category
+        : inferSubjectCategory(subject, customCategories);
+    return { subject, category };
+  });
+
+  const languageCount = parsed.filter(p => p.category === 'Language').length;
+  const langWeight =
+    languageCount > 0 ? Math.round((2 / languageCount) * 100) / 100 : 2;
+
+  return parsed.map(({ subject, category }) => ({
+    subject,
+    count: category === 'Language' ? langWeight : 2,
+    category,
+  }));
+};
+
+export const DEFAULT_SUBJECT_NAMES = [
+  'Physics',
+  'Chemistry',
+  'Mathematics',
+  'Biology',
+  'English',
+  'K/H/S',
 ];
+
+// Helper to quickly generate multiple batches with the same timings (A1 standard: 2-2-2-2-1-1)
+export const DEFAULT_SUBJECTS: BatchSubject[] = getDefaultSubjectWeights(DEFAULT_SUBJECT_NAMES);
 
 const makeBatches = (
   building: string,
