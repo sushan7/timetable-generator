@@ -43,6 +43,7 @@ export default function FacultyManager() {
     return storage.getFaculty();
   });
   const [allBatches] = useState<Batch[]>(() => storage.getBatches());
+  const effectiveDefaultLimit = storage.getSettings().maxDailyPeriods || 6;
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>('Monday');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubject, setSelectedSubject] = useState<string>('ALL');
@@ -54,7 +55,7 @@ export default function FacultyManager() {
   const [currentFaculty, setCurrentFaculty] = useState<Partial<Faculty>>({
     name: '',
     subjects: [],
-    maxPeriodsPerDay: 4,
+    maxPeriodsPerDay: undefined,
     isAbsent: false,
     absentDays: [],
     assignedBatches: [],
@@ -177,7 +178,7 @@ export default function FacultyManager() {
           currentFaculty.subjects && currentFaculty.subjects.length > 0
             ? currentFaculty.subjects
             : ['General Studies'],
-        maxPeriodsPerDay: currentFaculty.maxPeriodsPerDay || 4,
+        maxPeriodsPerDay: currentFaculty.maxPeriodsPerDay || effectiveDefaultLimit,
         isAbsent: false,
         absentDays: currentFaculty.absentDays || [],
         assignedBatches: currentFaculty.assignedBatches || [],
@@ -212,7 +213,7 @@ export default function FacultyManager() {
     setCurrentFaculty(
       faculty
         ? { ...faculty, assignedBatches: faculty.assignedBatches || [], absentDays: faculty.absentDays || [] }
-        : { name: '', subjects: [], maxPeriodsPerDay: 4, isAbsent: false, absentDays: [], assignedBatches: [] }
+        : { name: '', subjects: [], maxPeriodsPerDay: undefined, isAbsent: false, absentDays: [], assignedBatches: [] }
     );
     setBatchSearch('');
     setIsEditing(true);
@@ -220,7 +221,7 @@ export default function FacultyManager() {
 
   const handleCloseModal = () => {
     setIsEditing(false);
-    setCurrentFaculty({ name: '', subjects: [], maxPeriodsPerDay: 4, isAbsent: false, absentDays: [], assignedBatches: [] });
+    setCurrentFaculty({ name: '', subjects: [], maxPeriodsPerDay: undefined, isAbsent: false, absentDays: [], assignedBatches: [] });
     setSubjectInput('');
     setBatchSearch('');
   };
@@ -783,7 +784,7 @@ export default function FacultyManager() {
                         </div>
                       </td>
                       <td className="p-3.5 text-center font-medium text-ink">
-                        {faculty.maxPeriodsPerDay || 4} periods/day
+                        {faculty.maxPeriodsPerDay || effectiveDefaultLimit} periods/day
                       </td>
                       <td className="p-3.5">
                         {faculty.assignedBatches && faculty.assignedBatches.length > 0 ? (
@@ -870,10 +871,13 @@ export default function FacultyManager() {
               type="number"
               min={1}
               max={8}
-              placeholder="4"
-              value={currentFaculty.maxPeriodsPerDay ?? 4}
+              placeholder={`Default (${effectiveDefaultLimit})`}
+              value={currentFaculty.maxPeriodsPerDay ?? ''}
               onChange={e =>
-                setCurrentFaculty({ ...currentFaculty, maxPeriodsPerDay: Number(e.target.value) })
+                setCurrentFaculty({
+                  ...currentFaculty,
+                  maxPeriodsPerDay: e.target.value === '' ? undefined : Number(e.target.value),
+                })
               }
               className="w-full px-3 py-2 border border-border rounded-md text-sm bg-surface focus:border-accent focus:ring-1 focus:ring-accent outline-none text-ink"
             />
@@ -1162,7 +1166,7 @@ export default function FacultyManager() {
                   id: `fac_${crypto.randomUUID()}`,
                   name: duplicateAddWarning.pendingName,
                   subjects: duplicateAddWarning.pendingSubjects,
-                  maxPeriodsPerDay: currentFaculty.maxPeriodsPerDay || 4,
+                  maxPeriodsPerDay: currentFaculty.maxPeriodsPerDay || effectiveDefaultLimit,
                   isAbsent: false,
                   absentDays: currentFaculty.absentDays || [],
                   assignedBatches: currentFaculty.assignedBatches || [],

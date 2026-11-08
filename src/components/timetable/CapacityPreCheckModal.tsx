@@ -37,7 +37,14 @@ export const CapacityPreCheckModal: React.FC<CapacityPreCheckModalProps> = ({
       footer={
         <div className="flex items-center justify-between w-full">
           <div className="text-xs text-ink-muted">
-            {report.hasCapacityIssues ? (
+            {report.hasAtRiskOrImpossible ? (
+              <span className="text-burgundy font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-burgundy" />
+                {report.impossibleSubjects.length > 0 ? `${report.impossibleSubjects.length} impossible · ` : ''}
+                {report.atRiskSubjects.length > 0 ? `${report.atRiskSubjects.length} at risk · ` : ''}
+                {report.overloadedCount} overloaded teachers
+              </span>
+            ) : report.hasCapacityIssues ? (
               <span className="text-burgundy font-bold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-burgundy" />
                 {report.shortageCount} subject shortages · {report.overloadedCount} overloaded teachers
@@ -69,7 +76,23 @@ export const CapacityPreCheckModal: React.FC<CapacityPreCheckModalProps> = ({
     >
       <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
         {/* Metric summary banner */}
-        {report.hasCapacityIssues ? (
+        {report.hasAtRiskOrImpossible ? (
+          <div className="p-3 bg-burgundy-soft border border-burgundy/20 rounded-md text-xs text-burgundy space-y-1">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-burgundy shrink-0 mt-0.5" />
+              <div>
+                <strong>Capacity Saturation Warning:</strong> One or more subjects are near or above maximum teaching capacity:
+              </div>
+            </div>
+            <ul className="list-disc list-inside pl-5 font-medium space-y-0.5">
+              {[...report.impossibleSubjects, ...report.atRiskSubjects].map((s, idx) => (
+                <li key={idx}>
+                  <strong>{s.subject}</strong>: demand {s.requiredWeeklyPeriods}, capacity {s.availableWeeklyPeriods}, {s.utilizationPercentage}% ({s.riskLevel === 'impossible' ? 'Impossible' : 'At risk'})
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : report.hasCapacityIssues ? (
           <div className="p-3 bg-burgundy-soft border border-burgundy/20 rounded-md text-xs text-burgundy flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-burgundy shrink-0 mt-0.5" />
             <div>
@@ -99,8 +122,9 @@ export const CapacityPreCheckModal: React.FC<CapacityPreCheckModalProps> = ({
                   <th className="p-2.5 text-right">Weekly Demand</th>
                   <th className="p-2.5 text-right">Teachers</th>
                   <th className="p-2.5 text-right">Supply Capacity</th>
+                  <th className="p-2.5 text-right">Utilisation</th>
                   <th className="p-2.5 text-right">Deficit</th>
-                  <th className="p-2.5 text-center">Status</th>
+                  <th className="p-2.5 text-center">Status / Risk</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -121,16 +145,23 @@ export const CapacityPreCheckModal: React.FC<CapacityPreCheckModalProps> = ({
                     <td className="p-2.5 text-right font-medium text-ink">
                       {row.availableWeeklyPeriods}
                     </td>
+                    <td className="p-2.5 text-right font-semibold text-ink">
+                      {row.utilizationPercentage}%
+                    </td>
                     <td className="p-2.5 text-right font-bold text-ink">
                       {row.deficit > 0 ? `-${row.deficit}` : '0'}
                     </td>
                     <td className="p-2.5 text-center">
-                      {row.status === 'deficit' ? (
+                      {row.riskLevel === 'impossible' ? (
+                        <Badge tone="danger">Impossible</Badge>
+                      ) : row.riskLevel === 'at_risk' ? (
+                        <Badge tone="gold">At risk</Badge>
+                      ) : row.status === 'deficit' ? (
                         <Badge tone="danger">Shortage</Badge>
                       ) : row.status === 'balanced' ? (
                         <Badge tone="gold">Balanced</Badge>
                       ) : (
-                        <Badge tone="neutral">Surplus</Badge>
+                        <Badge tone="neutral">Safe</Badge>
                       )}
                     </td>
                   </tr>

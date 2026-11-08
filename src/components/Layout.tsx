@@ -11,7 +11,8 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { setStorageWarningCallback } from '../utils/storage';
+import { setStorageWarningCallback, safeStorage } from '../utils/storage';
+import { useToast } from '../context/ToastContext';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Timetable Matrix', icon: LayoutDashboard },
@@ -39,8 +40,21 @@ function Brand() {
 }
 
 export default function Layout() {
+  const { toast } = useToast();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const notice = safeStorage.getItem('sdtg_c1_toast_notice');
+      if (notice) {
+        safeStorage.removeItem('sdtg_c1_toast_notice');
+        toast.info(notice, 8000);
+      }
+    } catch {
+      // ignore
+    }
+  }, [toast]);
 
   useEffect(() => {
     setStorageWarningCallback(msg => {

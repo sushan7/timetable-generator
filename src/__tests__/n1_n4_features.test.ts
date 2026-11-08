@@ -208,6 +208,60 @@ describe('Features N1 to N4: Backup/Restore, Capacity Pre-Check & Validation Rep
       expect(engReport?.status).toBe('surplus');
     });
 
+    it('C2: computes utilization percentage and flags >90% as at_risk and >100% as impossible', () => {
+      const customBatches: Batch[] = [
+        {
+          ...testBatches[0],
+          subjects: [
+            { subject: 'Physics', count: 5, category: 'Core' },
+            { subject: 'Chemistry', count: 5, category: 'Core' },
+            { subject: 'English', count: 6, category: 'Language' },
+          ],
+        },
+        {
+          ...testBatches[1],
+          subjects: [
+            { subject: 'Physics', count: 5, category: 'Core' },
+            { subject: 'Chemistry', count: 5, category: 'Core' },
+            { subject: 'English', count: 6, category: 'Language' },
+          ],
+        },
+      ];
+
+      const customFaculty: Faculty[] = [
+        // Physics: 1 teacher * 1 period/day * 6 days = 6 periods (demand 8 -> 133.3% impossible)
+        { id: 'f-phy', name: 'Physics Prof', subjects: ['Physics'], maxPeriodsPerDay: 1 },
+        // Chemistry: total capacity 8 vs demand 8: 8/8 = 100.0% (> 90% and <= 100%) -> at_risk
+        { id: 'f-chem-1', name: 'Chem 1', subjects: ['Chemistry'], maxPeriodsPerDay: 1 },
+        { id: 'f-chem-2', name: 'Chem 2', subjects: ['Chemistry'], maxPeriodsPerDay: 1, absentDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday'] },
+        // English: 2 teachers * 2 * 6 = 24 periods (demand 8 -> 33.3% safe)
+        { id: 'f-eng-1', name: 'Eng 1', subjects: ['English'], maxPeriodsPerDay: 2 },
+        { id: 'f-eng-2', name: 'Eng 2', subjects: ['English'], maxPeriodsPerDay: 2 },
+      ];
+
+      const report = calculateDetailedCapacityAnalysis(customBatches, customFaculty, defaultSettings, []);
+
+      const phy = report.subjects.find(s => s.subject === 'Physics')!;
+      expect(phy).toBeDefined();
+      expect(phy.utilizationPercentage).toBeGreaterThan(100);
+      expect(phy.riskLevel).toBe('impossible');
+
+      const chem = report.subjects.find(s => s.subject === 'Chemistry')!;
+      expect(chem).toBeDefined();
+      expect(chem.utilizationPercentage).toBeGreaterThan(90);
+      expect(chem.utilizationPercentage).toBeLessThanOrEqual(100);
+      expect(chem.riskLevel).toBe('at_risk');
+
+      const eng = report.subjects.find(s => s.subject === 'English')!;
+      expect(eng).toBeDefined();
+      expect(eng.utilizationPercentage).toBeLessThanOrEqual(90);
+      expect(eng.riskLevel).toBe('safe');
+
+      expect(report.hasAtRiskOrImpossible).toBe(true);
+      expect(report.impossibleSubjects.map(s => s.subject)).toContain('Physics');
+      expect(report.atRiskSubjects.map(s => s.subject)).toContain('Chemistry');
+    });
+
     it('identifies overloaded and near-capacity teachers based on weekly assignments', () => {
       // Simulate that English Teacher 1 was already assigned 13 periods (exceeding weekly limit of 12)
       const weekAllocations: Allocation[] = Array.from({ length: 13 }).map((_, idx) => ({

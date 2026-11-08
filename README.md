@@ -52,7 +52,7 @@ The scheduling engine (`src/utils/scheduler.ts`) operates a lexicographical cons
 2. **Weekly Quota Pacing (Hamilton-Hare Largest Remainder)**: Each batch's weekly subject distribution is computed from curriculum weights. Subjects with higher remaining deficit receive allocation priority, ensuring all subjects stay within ±1 of target.
 3. **Anti-Repetition & Spacing**:
    - Consecutive identical subjects within a batch (back-to-back <10) receive a -80 penalty.
-   - Repeating the same subject in the same period slot across multiple days (<150) receives an escalating penalty (`sameSlot * 40`).
+   - Repeating the same subject in the same period slot across multiple days receives an escalating penalty (`sameSlot * 40`).
 4. **Daily Subject Caps**: Batches are restricted to a maximum of 2 periods per day for any single subject.
 5. **Synchronized Track Clustering**: Second languages (Kannada, Hindi, Sanskrit) are scheduled in synchronized cluster periods with dynamic day-to-day rotation.
 6. **Teacher Weekly Load Fairness**: Instructors with higher prior teaching hours across the week receive a workload fairness penalty (`priorWeeklyPeriods * 8`), ensuring alternate qualified teachers are utilized.

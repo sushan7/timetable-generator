@@ -6,6 +6,7 @@ import {
   setStorageWarningCallback,
   invalidateStorageCaches,
   KEYS,
+  defaultSettings,
 } from '../utils/storage';
 import type { Faculty, Batch, BackupData, Allocation, SchedulerSettings } from '../types';
 
@@ -298,6 +299,34 @@ describe('Storage & Data Integrity', () => {
       expect(presentProf).toBeDefined();
       expect(presentProf?.isAbsent).toBe(false);
       expect(presentProf?.absentDays).toEqual([]);
+    });
+
+    it('migrates stored default maxDailyPeriods from 4 to 6 in schema version 5 (C1)', () => {
+      // Store settings with maxDailyPeriods: 4 and schema v4
+      const legacySettings: SchedulerSettings = {
+        ...defaultSettings,
+        maxDailyPeriods: 4,
+      };
+      safeStorage.setItem(KEYS.SETTINGS, JSON.stringify(legacySettings));
+      safeStorage.setItem('sdtg_schema_version', '4');
+
+      storage.migrateSchema(4);
+
+      expect(Number(safeStorage.getItem('sdtg_schema_version'))).toBe(SCHEMA_VERSION);
+
+      // Verify maxDailyPeriods upgraded to 6
+      const migratedSettings = storage.getSettings();
+      expect(migratedSettings.maxDailyPeriods).toBe(6);
+
+      // Verify audit log entry written
+      const auditLogs = storage.getAuditLogs();
+      const migrationLog = auditLogs.find(l => l.reason?.includes('Migrated default maxDailyPeriods from 4 to 6'));
+      expect(migrationLog).toBeDefined();
+      expect(migrationLog?.action).toBe('STATUS_CHANGE');
+
+      // Verify one-time toast notice is set
+      const toastNotice = safeStorage.getItem('sdtg_c1_toast_notice');
+      expect(toastNotice).toContain('restored from 4 to 6');
     });
   });
 

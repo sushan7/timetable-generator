@@ -201,6 +201,8 @@ export interface SubjectCapacityReport {
   facultyCount: number;
   qualifiedFacultyNames: string[];
   status: 'surplus' | 'balanced' | 'deficit';
+  utilizationPercentage: number;
+  riskLevel: 'safe' | 'at_risk' | 'impossible';
 }
 
 export interface TeacherLoadReport {
@@ -222,6 +224,9 @@ export interface DetailedCapacityAnalysis {
   shortageCount: number;
   overloadedCount: number;
   hasCapacityIssues: boolean;
+  atRiskSubjects: SubjectCapacityReport[];
+  impossibleSubjects: SubjectCapacityReport[];
+  hasAtRiskOrImpossible: boolean;
 }
 
 export interface TimetableViolation {

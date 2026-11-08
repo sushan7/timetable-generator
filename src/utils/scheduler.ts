@@ -189,6 +189,22 @@ export const calculateDetailedCapacityAnalysis = (
     const required = demandBySubject[subj] || 0;
     const deficit = required - availableCapacity;
 
+    const utilizationPercentage =
+      availableCapacity > 0
+        ? Math.round((required / availableCapacity) * 1000) / 10
+        : required > 0
+        ? 100
+        : 0;
+
+    const riskLevel: 'safe' | 'at_risk' | 'impossible' =
+      availableCapacity === 0 && required > 0
+        ? 'impossible'
+        : utilizationPercentage > 100
+        ? 'impossible'
+        : utilizationPercentage > 90
+        ? 'at_risk'
+        : 'safe';
+
     subjects.push({
       subject: subj,
       category: getSubjectCategory(subj, settings),
@@ -198,10 +214,17 @@ export const calculateDetailedCapacityAnalysis = (
       facultyCount: qualified.length,
       qualifiedFacultyNames: qualified.map(f => f.name),
       status: deficit > 0 ? 'deficit' : availableCapacity === required ? 'balanced' : 'surplus',
+      utilizationPercentage,
+      riskLevel,
     });
   });
 
-  subjects.sort((a, b) => b.deficit - a.deficit);
+  subjects.sort((a, b) => {
+    if (b.utilizationPercentage !== a.utilizationPercentage) {
+      return b.utilizationPercentage - a.utilizationPercentage;
+    }
+    return b.deficit - a.deficit;
+  });
 
   // 2. Calculate Teacher Loads and Overloaded Teachers
   const teacherLoadMap: Record<string, number> = {};
@@ -243,13 +266,20 @@ export const calculateDetailedCapacityAnalysis = (
   const shortageCount = subjects.filter(s => s.status === 'deficit').length;
   const overloadedCount = allTeacherLoads.filter(t => t.isOverloaded).length;
 
+  const atRiskSubjects = subjects.filter(s => s.riskLevel === 'at_risk');
+  const impossibleSubjects = subjects.filter(s => s.riskLevel === 'impossible');
+  const hasAtRiskOrImpossible = atRiskSubjects.length > 0 || impossibleSubjects.length > 0;
+
   return {
     subjects,
     overloadedTeachers,
     allTeacherLoads,
     shortageCount,
     overloadedCount,
-    hasCapacityIssues: shortageCount > 0 || overloadedCount > 0,
+    hasCapacityIssues: shortageCount > 0 || overloadedCount > 0 || hasAtRiskOrImpossible,
+    atRiskSubjects,
+    impossibleSubjects,
+    hasAtRiskOrImpossible,
   };
 };
 
@@ -958,6 +988,7 @@ const generateCandidateRun = (
   const unfilled: UnfilledSlot[] = [];
   const warnings: ScheduleWarning[] = [];
   const unfilledTasks: SlotTask[] = [];
+  const maxP1Languages = (settings && settings.pcmbWeight >= 80) ? 2 : 4;
 
   // Primary assignment pass
   for (const task of orderedTasks) {
@@ -1004,7 +1035,7 @@ const generateCandidateRun = (
           continue;
         }
         const currentP1Lang = allocations.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject, settings)).length;
-        if (currentP1Lang >= 4) continue;
+        if (currentP1Lang >= maxP1Languages) continue;
       }
       const eligibleTeachers = getEligibleFaculty(faculties, batch, subject);
       if (eligibleTeachers.length === 0) continue;
@@ -1197,7 +1228,7 @@ const generateCandidateRun = (
       for (const subject of uniqueSubjects) {
         if (periodIndex === 0 && isLanguageSubject(subject)) {
           const currentP1 = allocations.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject)).length;
-          if (currentP1 >= 4) continue;
+          if (currentP1 >= maxP1Languages) continue;
         }
         const eligibleTeachers = getEligibleFaculty(faculties, batch, subject);
         if (eligibleTeachers.length === 0) continue;
@@ -1257,7 +1288,7 @@ const generateCandidateRun = (
       for (const subject of uniqueSubjects) {
         if (periodIndex === 0 && isLanguageSubject(subject)) {
           const currentP1 = allocations.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject)).length;
-          if (currentP1 >= 4) continue;
+          if (currentP1 >= maxP1Languages) continue;
         }
         const qualifiedTeachers = getEligibleFaculty(faculties, batch, subject);
         if (qualifiedTeachers.length === 0) continue;
@@ -1298,7 +1329,7 @@ const generateCandidateRun = (
               for (const subjB of bSubjects) {
                 if (conflictingAlloc.periodIndex === 0 && isLanguageSubject(subjB)) {
                   const currentP1 = allocations.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject)).length;
-                  if (currentP1 >= 4) continue;
+                  if (currentP1 >= maxP1Languages) continue;
                 }
                 const altTeachers = getEligibleFaculty(faculties, batchB, subjB);
                 for (const tAlt of altTeachers) {
@@ -1402,7 +1433,7 @@ const generateCandidateRun = (
               for (const subjQ of qSubjects) {
                 if (allocQ.periodIndex === 0 && isLanguageSubject(subjQ)) {
                   const currentP1 = allocations.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject)).length;
-                  if (currentP1 >= 4) continue;
+                  if (currentP1 >= maxP1Languages) continue;
                 }
                 const altTeachersQ = getEligibleFaculty(faculties, batchQ, subjQ);
                 for (const tAlt of altTeachersQ) {
@@ -1507,7 +1538,7 @@ const generateCandidateRun = (
             for (const subjFreed of uniqueSubjects) {
               if (freedPeriodIndex === 0 && isLanguageSubject(subjFreed)) {
                 const currentP1 = allocsWithoutOther.filter(a => a.periodIndex === 0 && isLanguageSubject(a.subject)).length;
-                if (currentP1 >= 4) continue;
+                if (currentP1 >= maxP1Languages) continue;
               }
               const eligibleForFreed = getEligibleFaculty(faculties, batch, subjFreed);
               for (const tFreed of eligibleForFreed) {
@@ -1877,6 +1908,7 @@ export const patchAbsences = (
     // Step 2: Only if none is available, try other subjects (H4)
     // -----------------------------------------------------------------
     if (!substituteAssigned) {
+      const maxP1Languages = (options?.settings && options.settings.pcmbWeight >= 80) ? 2 : 4;
       const otherBatchSubjects = targetBatch.subjects
         .map(s => normalizeSubj(s.subject))
         .filter(s => s !== normalizeSubj(origSubject));
@@ -1886,7 +1918,7 @@ export const patchAbsences = (
           const currentP1Lang = updatedAllocations.filter(
             a => a.periodIndex === 0 && isLanguageSubject(a.subject)
           ).length;
-          if (currentP1Lang >= 4) continue;
+          if (currentP1Lang >= maxP1Languages) continue;
         }
 
         const qualifiedAltTeachers = getEligibleFaculty(faculties, targetBatch, altSubject);

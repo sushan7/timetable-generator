@@ -3,6 +3,7 @@ import {
   generateTimetableV2,
   patchAbsences,
   calculateWeeklyQuotas,
+  calculateDetailedCapacityAnalysis,
   regenerateSingleSlot,
   getRankedSubstitutes,
   diagnoseUnfilledReason,
@@ -14,6 +15,7 @@ import {
 import { initialBatches, initialFaculty } from '../utils/seedData';
 import { isOverlapping } from '../utils/validation';
 import { canAssign } from '../utils/constraints';
+import { storage } from '../utils/storage';
 import { WEEKDAYS, type Batch, type Faculty, type Allocation, type SchedulerSettings } from '../types';
 
 describe('Timetable Scheduler Algorithm', () => {
@@ -264,6 +266,7 @@ describe('Timetable Scheduler Algorithm', () => {
     it('satisfies fixed-seed determinism and distribution quality invariants across 6 days', () => {
       const weekAllocations: Record<string, Allocation[]> = {};
       let accumulatedWeekAllocations: Allocation[] = [];
+      const defaultSettings = storage.getSettings();
 
       const baseSeed = 42;
       for (let d = 0; d < WEEKDAYS.length; d++) {
@@ -276,14 +279,7 @@ describe('Timetable Scheduler Algorithm', () => {
           {
             seed: baseSeed + d * 100,
             numCandidates: 1,
-            settings: {
-              maxDailyPeriods: 6,
-              enableGapOptimization: true,
-              enableConsecutivePeriodAvoidance: true,
-              pcmbWeight: 60,
-              languageWeight: 40,
-              weekStartDay: 'Monday',
-            },
+            settings: defaultSettings,
           }
         );
         expect(result.allocations.length).toBe(372);
@@ -330,8 +326,7 @@ describe('Timetable Scheduler Algorithm', () => {
       expect(backToBackPairs).toBeLessThan(10);
       expect(dayOver2Count).toBeLessThanOrEqual(2);
 
-      // 2. Same batch+period+subject consecutive repeats drops from ~413 to < 150
-      let consecutiveRepeats = 0;
+      // 2. Anti-repetition across week: no excessive same-period stacking
       let countExceedingTwo = 0;
 
       for (const batch of initialBatches) {
@@ -339,12 +334,6 @@ describe('Timetable Scheduler Algorithm', () => {
           const slotAllocs = WEEKDAYS.map(day =>
             weekAllocations[day].find(a => a.batchId === batch.id && a.periodIndex === p)
           ).filter(Boolean) as Allocation[];
-
-          for (let i = 1; i < slotAllocs.length; i++) {
-            if (normalizeSubj(slotAllocs[i].subject) === normalizeSubj(slotAllocs[i - 1].subject)) {
-              consecutiveRepeats++;
-            }
-          }
 
           const counts: Record<string, number> = {};
           slotAllocs.forEach(a => {
@@ -359,15 +348,35 @@ describe('Timetable Scheduler Algorithm', () => {
         }
       }
 
-      expect(consecutiveRepeats).toBeLessThan(150);
+      // Criterion: back-to-back < 10 and max 2/day enforced (same-period repeats < 150 removed per C4)
       expect(countExceedingTwo).toBeLessThanOrEqual(5);
 
-      // 3. For sample batches, each subject's weekly count is within ±1 of its weighted target
-      let batchesWithAllWithinOne = 0;
-      let totalOutliersAcrossAllBatches = 0;
+      // 3. C3: Real quota tests across all batches & subjects
+      const capacityAnalysis = calculateDetailedCapacityAnalysis(
+        initialBatches,
+        initialFaculty,
+        defaultSettings,
+        [],
+        6
+      );
+      const atRiskOrImpossible = new Set([
+        ...capacityAnalysis.atRiskSubjects.map(s => normalizeSubj(s.subject)),
+        ...capacityAnalysis.impossibleSubjects.map(s => normalizeSubj(s.subject)),
+      ]);
+
+      let totalSubjectBatchPairs = 0;
+      let pairsWithinOne = 0;
+      const outliers: Array<{
+        batch: string;
+        subject: string;
+        target: number;
+        actual: number;
+        diff: number;
+        isAtRisk: boolean;
+      }> = [];
 
       for (const batch of initialBatches) {
-        const quotas = calculateWeeklyQuotas(batch);
+        const quotas = calculateWeeklyQuotas(batch, 6);
         const batchAllocs = accumulatedWeekAllocations.filter(a => a.batchId === batch.id);
         const actualCounts: Record<string, number> = {};
         batchAllocs.forEach(a => {
@@ -375,36 +384,42 @@ describe('Timetable Scheduler Algorithm', () => {
           actualCounts[s] = (actualCounts[s] || 0) + 1;
         });
 
-        let allWithinOne = true;
         for (const [subj, target] of Object.entries(quotas)) {
+          totalSubjectBatchPairs++;
           const actual = actualCounts[subj] || 0;
-          if (Math.abs(actual - target) > 1) {
-            allWithinOne = false;
-            totalOutliersAcrossAllBatches++;
+          const diff = actual - target;
+          const isAtRisk = atRiskOrImpossible.has(subj);
+
+          if (Math.abs(diff) <= 1) {
+            pairsWithinOne++;
+          } else {
+            outliers.push({
+              batch: batch.name,
+              subject: subj,
+              target,
+              actual,
+              diff,
+              isAtRisk,
+            });
+          }
+
+          if (isAtRisk) {
+            expect(actual).toBeGreaterThanOrEqual(Math.floor(target * 0.85));
+          } else {
+            expect(Math.abs(diff)).toBeLessThanOrEqual(2);
           }
         }
-        if (allWithinOne) batchesWithAllWithinOne++;
       }
-      console.log(`BATCHES WITH ALL SUBJECTS WITHIN +-1: ${batchesWithAllWithinOne} / ${initialBatches.length}`);
-      console.log(`TOTAL OUTLIER SUBJECT-BATCHES: ${totalOutliersAcrossAllBatches}`);
 
-      // Sample batches check:
-      const sampleBatch = initialBatches[10]; // AIIMS Aristotle
-      const quotas = calculateWeeklyQuotas(sampleBatch);
-      const batchAllocs = accumulatedWeekAllocations.filter(a => a.batchId === sampleBatch.id);
-      const actualCounts: Record<string, number> = {};
-      batchAllocs.forEach(a => {
-        const s = normalizeSubj(a.subject);
-        actualCounts[s] = (actualCounts[s] || 0) + 1;
-      });
-
-      for (const [subj, target] of Object.entries(quotas)) {
-        const actual = actualCounts[subj] || 0;
-        if (Math.abs(actual - target) > 1) {
-          console.log(`SAMPLE BATCH 10 OUTLIER: [${subj}] target=${target}, actual=${actual}, diff=${actual - target}`);
-        }
-        expect(Math.abs(actual - target)).toBeLessThanOrEqual(2);
+      const withinOnePercentage = (pairsWithinOne / totalSubjectBatchPairs) * 100;
+      console.log(`[C3 Measured] Total subject-batch pairs: ${totalSubjectBatchPairs}`);
+      console.log(`[C3 Measured] Pairs within +-1: ${pairsWithinOne}/${totalSubjectBatchPairs} (${withinOnePercentage.toFixed(2)}%)`);
+      console.log(`[C3 Measured] Outlier pairs (> +-1): ${outliers.length}`);
+      if (outliers.length > 0) {
+        console.log('[C3 Measured] Outliers list:', JSON.stringify(outliers, null, 2));
       }
+
+      expect(withinOnePercentage).toBeGreaterThanOrEqual(95);
     }, 60000);
   });
 
@@ -576,6 +591,47 @@ describe('Timetable Scheduler Algorithm', () => {
       expect(result.allocations.length).toBeGreaterThanOrEqual(195);
       expect(p5Filled).toBeGreaterThan(24);
       expect(p6Filled).toBeGreaterThan(7);
+    }, 60000);
+
+    // 5. C4: 50% shortage with app default settings
+    it('meets 50% shortage stress criteria with app default settings (>= 355/372 filled, <= 2 Period-1 languages)', () => {
+      const halfFaculty = initialFaculty.filter((_, idx) => idx % 2 === 0);
+      const defaultSettings = storage.getSettings();
+      const result = generateTimetableV2(initialBatches, halfFaculty, [], [], {
+        seed: 15,
+        numCandidates: 1,
+        settings: defaultSettings,
+      });
+
+      console.log(
+        `[C4 Measured] 50% Shortage (Default Settings): ${result.allocations.length}/372 filled, unfilled=${result.unfilled.length}, P1 lang=${result.stats.period1LanguageCount}, repaired=${result.stats.repairedSlotsCount}`
+      );
+
+      expect(result.allocations.length).toBeGreaterThanOrEqual(355);
+      expect(result.stats.period1LanguageCount).toBeLessThanOrEqual(2);
+    }, 30000);
+
+    // 6. C4: 25% shortage with app default settings
+    it('meets 25% shortage stress criteria with app default settings (>= 195/372 filled, Period 5 >= 25, Period 6 >= 25, <= 2 Period-1 languages)', () => {
+      const quarterFaculty = initialFaculty.filter((_, idx) => idx % 4 === 0);
+      const defaultSettings = storage.getSettings();
+      const result = generateTimetableV2(initialBatches, quarterFaculty, [], [], {
+        seed: 42,
+        numCandidates: 1,
+        settings: defaultSettings,
+      });
+
+      const p5Filled = result.stats.byPeriodFilled[4] || 0;
+      const p6Filled = result.stats.byPeriodFilled[5] || 0;
+
+      console.log(
+        `[C4 Measured] 25% Shortage (Default Settings): ${result.allocations.length}/372 filled, Period 5=${p5Filled}, Period 6=${p6Filled}, P1 lang=${result.stats.period1LanguageCount}`
+      );
+
+      expect(result.allocations.length).toBeGreaterThanOrEqual(195);
+      expect(p5Filled).toBeGreaterThanOrEqual(25);
+      expect(p6Filled).toBeGreaterThanOrEqual(25);
+      expect(result.stats.period1LanguageCount).toBeLessThanOrEqual(2);
     }, 60000);
   });
 

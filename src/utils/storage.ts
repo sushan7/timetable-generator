@@ -23,7 +23,7 @@ import {
 } from './seedData';
 import { normalizeTimeToHHmm } from './validation';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const KEYS = {
   VERSION: 'sdtg_schema_version',
@@ -38,7 +38,7 @@ export const KEYS = {
 export const defaultSettings: SchedulerSettings = {
   pcmbWeight: 80,
   languageWeight: 20,
-  maxDailyPeriods: 4,
+  maxDailyPeriods: 6,
   weekStartDay: 'Monday',
   enableGapOptimization: true,
   enableConsecutivePeriodAvoidance: true,
@@ -343,6 +343,21 @@ export const storage = {
         }
       });
       storage.setWeekTimetables(updatedWeek);
+
+      // C1: Schema v5 migration - update default maxDailyPeriods from 4 to 6
+      if (fromVersion < 5) {
+        const currentSettings = storage.getSettings();
+        if (currentSettings.maxDailyPeriods === 4) {
+          storage.setSettings({ ...currentSettings, maxDailyPeriods: 6 });
+          storage.logAuditAction('STATUS_CHANGE', {
+            reason: 'Migrated default maxDailyPeriods from 4 to 6 for realistic capacity (revert anytime in Settings).',
+          });
+          safeStorage.setItem(
+            'sdtg_c1_toast_notice',
+            'The default maximum daily periods per teacher has been restored from 4 to 6 for realistic teaching capacity. You can change this anytime in Settings.'
+          );
+        }
+      }
 
       safeStorage.setItem(KEYS.VERSION, String(SCHEMA_VERSION));
       console.info(`Storage schema successfully migrated to v${SCHEMA_VERSION}.`);
