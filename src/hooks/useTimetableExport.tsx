@@ -12,11 +12,6 @@ import type {
   DayOfWeek,
   TimetableStatus,
 } from '../types';
-import {
-  exportTimetableToExcel,
-  exportTimetableToPng,
-  exportTimetableToPdf,
-} from '../utils/export';
 import type { DropdownItem } from '../components/ui/DropdownMenu';
 import { useToast } from '../context/ToastContext';
 
@@ -47,6 +42,7 @@ export function useTimetableExport({
   const handleExportExcel = async () => {
     setIsExporting(true);
     try {
+      const { exportTimetableToExcel } = await import('../utils/export');
       await exportTimetableToExcel(currentDay, batches, allocations, faculties, currentStatus);
       toast.success('Timetable exported to Excel (.xlsx) successfully.');
     } catch (e) {
@@ -62,6 +58,7 @@ export function useTimetableExport({
     if (!target) return;
     setIsExporting(true);
     try {
+      const { exportTimetableToPng } = await import('../utils/export');
       await exportTimetableToPng(target, currentDay);
       toast.success('Timetable exported to PNG image successfully.');
     } catch (e) {
@@ -75,6 +72,7 @@ export function useTimetableExport({
   const handleExportPdf = async () => {
     setIsExporting(true);
     try {
+      const { exportTimetableToPdf } = await import('../utils/export');
       await exportTimetableToPdf(currentDay, batches, allocations, faculties, currentStatus);
       toast.success('Timetable exported to PDF document successfully.');
     } catch (e) {

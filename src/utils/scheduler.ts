@@ -2370,8 +2370,21 @@ export const generateWeekTimetables = (
 
   let cumulativeWeekAllocations: Allocation[] = [];
 
-  // Plan all 6 days together, preserving frozen slots and pacing quotas
+  // Preserve Finalized days (M2) and seed cumulative allocations so Draft days pace around them
+  WEEKDAYS.forEach(day => {
+    const existing = existingWeek[day];
+    if (existing?.status === 'Finalized') {
+      updatedWeek[day] = existing;
+      cumulativeWeekAllocations.push(...(existing.allocations || []));
+    }
+  });
+
+  // Plan remaining non-finalized days together, preserving frozen slots and pacing quotas
   WEEKDAYS.forEach((day, dayIndex) => {
+    if (existingWeek[day]?.status === 'Finalized') {
+      return;
+    }
+
     const existingDraft = existingWeek[day]?.allocations || [];
     const daySeed = (seed + dayIndex * 997) >>> 0;
 

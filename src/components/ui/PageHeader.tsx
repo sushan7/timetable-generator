@@ -12,7 +12,7 @@ export default function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-border">
+    <div className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-4 pb-5 border-b border-border">
       <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
         {icon && (
           <div className="p-2.5 bg-surface-muted text-primary rounded-md shrink-0 border border-border shadow-2xs">
@@ -31,7 +31,7 @@ export default function PageHeader({
         </div>
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 xl:justify-end min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5 2xl:justify-end min-w-0">
           {actions}
         </div>
       )}

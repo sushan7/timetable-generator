@@ -11,8 +11,20 @@ import '@fontsource/dm-sans/700.css'
 import './index.css'
 import App from './App.tsx'
 
-const savedTheme = localStorage.getItem('theme');
-if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+const savedTheme = (() => {
+  try {
+    return localStorage.getItem('theme');
+  } catch {
+    return null;
+  }
+})();
+
+const prefersDark =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+if (savedTheme === 'dark' || ((!savedTheme || savedTheme === 'system') && prefersDark)) {
   document.documentElement.classList.add('dark');
 } else {
   document.documentElement.classList.remove('dark');

@@ -17,6 +17,13 @@ interface RoomScheduleViewProps {
   settings: SchedulerSettings;
 }
 
+interface RoomOption {
+  key: string;
+  building: string;
+  roomNumber: string;
+  label: string;
+}
+
 export const RoomScheduleView: React.FC<RoomScheduleViewProps> = ({
   batches,
   faculties,
@@ -25,18 +32,30 @@ export const RoomScheduleView: React.FC<RoomScheduleViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Extract all unique rooms from batches
-  const allRooms = useMemo(() => {
-    const set = new Set<string>();
+  // Extract all unique (building, roomNumber) pairs from batches so identical room numbers across buildings never clash
+  const allRooms = useMemo<RoomOption[]>(() => {
+    const map = new Map<string, RoomOption>();
     batches.forEach(b => {
-      if (b.roomNumber && b.roomNumber.trim()) {
-        set.add(b.roomNumber.trim());
+      const room = b.roomNumber?.trim();
+      if (!room) return;
+      const building = b.building?.trim() || 'Building 1';
+      const key = `${building}|||${room.toLowerCase()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          building,
+          roomNumber: room,
+          label: `Room ${room} (${building})`,
+        });
       }
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return Array.from(map.values()).sort((a, b) => {
+      const roomCmp = a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true });
+      return roomCmp !== 0 ? roomCmp : a.building.localeCompare(b.building);
+    });
   }, [batches]);
 
-  const [selectedRoom, setSelectedRoom] = useState<string>(() => allRooms[0] || '');
+  const [selectedRoomKey, setSelectedRoomKey] = useState<string>(() => allRooms[0]?.key || '');
 
   // Ordered weekdays based on settings.weekStartDay
   const orderedWeekdays = useMemo((): DayOfWeek[] => {
@@ -49,19 +68,38 @@ export const RoomScheduleView: React.FC<RoomScheduleViewProps> = ({
   const filteredRooms = useMemo(() => {
     if (!searchQuery.trim()) return allRooms;
     const q = searchQuery.toLowerCase();
-    return allRooms.filter(r => r.toLowerCase().includes(q));
+    return allRooms.filter(
+      r => r.roomNumber.toLowerCase().includes(q) || r.building.toLowerCase().includes(q)
+    );
   }, [allRooms, searchQuery]);
+
+  const activeRoom = useMemo(() => {
+    return (
+      filteredRooms.find(r => r.key === selectedRoomKey) ||
+      filteredRooms[0] ||
+      allRooms.find(r => r.key === selectedRoomKey) ||
+      allRooms[0] ||
+      null
+    );
+  }, [filteredRooms, allRooms, selectedRoomKey]);
+
+  const selectedRoom = activeRoom?.roomNumber || '';
 
   const facultyMap = useMemo(() => new Map<string, Faculty>(faculties.map(f => [f.id, f])), [faculties]);
   const batchesInRoom = useMemo(
-    () => batches.filter(b => b.roomNumber?.trim().toLowerCase() === selectedRoom.toLowerCase()),
-    [batches, selectedRoom]
+    () =>
+      activeRoom
+        ? batches.filter(
+            b =>
+              (b.building?.trim() || 'Building 1') === activeRoom.building &&
+              b.roomNumber?.trim().toLowerCase() === activeRoom.roomNumber.toLowerCase()
+          )
+        : [],
+    [batches, activeRoom]
   );
   const buildingsInRoom = useMemo(() => {
-    const set = new Set<string>();
-    batchesInRoom.forEach(b => set.add(b.building));
-    return Array.from(set);
-  }, [batchesInRoom]);
+    return activeRoom ? [activeRoom.building] : [];
+  }, [activeRoom]);
 
   const maxPeriods = useMemo(() => {
     return Math.max(...batches.map(b => b.periods.length), 6);
@@ -158,15 +196,20 @@ export const RoomScheduleView: React.FC<RoomScheduleViewProps> = ({
           </div>
 
           <select
-            value={selectedRoom}
-            onChange={e => setSelectedRoom(e.target.value)}
+            value={activeRoom?.key || ''}
+            onChange={e => setSelectedRoomKey(e.target.value)}
+            aria-label="Select room"
             className="text-xs bg-surface-muted/70 border border-border rounded-md px-3 py-2 text-ink font-semibold focus:border-accent focus:ring-1 focus:ring-accent max-w-xs"
           >
-            {filteredRooms.map(room => (
-              <option key={room} value={room}>
-                Room {room}
-              </option>
-            ))}
+            {filteredRooms.length === 0 ? (
+              <option value="">No matching rooms</option>
+            ) : (
+              filteredRooms.map(room => (
+                <option key={room.key} value={room.key}>
+                  {room.label}
+                </option>
+              ))
+            )}
           </select>
         </div>
 

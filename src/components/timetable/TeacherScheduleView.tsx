@@ -43,8 +43,13 @@ export const TeacherScheduleView: React.FC<TeacherScheduleViewProps> = ({
   }, [faculties, searchQuery]);
 
   const selectedFaculty = useMemo(() => {
-    return faculties.find(f => f.id === selectedFacultyId) || faculties[0];
-  }, [faculties, selectedFacultyId]);
+    return (
+      filteredFaculties.find(f => f.id === selectedFacultyId) ||
+      filteredFaculties[0] ||
+      faculties.find(f => f.id === selectedFacultyId) ||
+      faculties[0]
+    );
+  }, [faculties, filteredFaculties, selectedFacultyId]);
 
   const batchMap = useMemo(() => new Map<string, Batch>(batches.map(b => [b.id, b])), [batches]);
 
@@ -134,15 +139,20 @@ export const TeacherScheduleView: React.FC<TeacherScheduleViewProps> = ({
           </div>
 
           <select
-            value={selectedFacultyId}
+            value={selectedFaculty?.id || ''}
             onChange={e => setSelectedFacultyId(e.target.value)}
+            aria-label="Select instructor"
             className="text-xs bg-surface-muted/70 border border-border rounded-md px-3 py-2 text-ink font-semibold focus:border-accent focus:ring-1 focus:ring-accent max-w-xs"
           >
-            {filteredFaculties.map(f => (
-              <option key={f.id} value={f.id}>
-                {f.name} ({f.subjects.join(', ')})
-              </option>
-            ))}
+            {filteredFaculties.length === 0 ? (
+              <option value="">No matching instructors</option>
+            ) : (
+              filteredFaculties.map(f => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.subjects.join(', ')})
+                </option>
+              ))
+            )}
           </select>
         </div>
 

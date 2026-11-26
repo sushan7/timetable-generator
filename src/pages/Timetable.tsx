@@ -161,6 +161,7 @@ export default function Timetable() {
     isGenerating,
     isGeneratingWeek,
     isSyncing,
+    generationProgress,
     manualSeedInput,
     setManualSeedInput,
     handleGenerate,
@@ -454,11 +455,11 @@ export default function Timetable() {
       {/* View Mode Switcher + Balance Bar */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 no-export">
         {/* View Mode Pills */}
-        <div className="inline-flex rounded-md bg-surface-muted p-0.5 text-xs font-semibold select-none border border-border">
+        <div className="inline-flex flex-wrap sm:flex-nowrap rounded-md bg-surface-muted p-0.5 text-xs font-semibold select-none border border-border shrink-0">
           <button
             type="button"
             onClick={() => setViewMode('batches')}
-            className={`px-3 py-1.5 rounded transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded whitespace-nowrap transition-colors cursor-pointer ${
               viewMode === 'batches'
                 ? 'bg-surface text-primary shadow-2xs font-bold'
                 : 'text-ink-muted hover:text-ink'
@@ -469,25 +470,25 @@ export default function Timetable() {
           <button
             type="button"
             onClick={() => setViewMode('faculty')}
-            className={`px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
               viewMode === 'faculty'
                 ? 'bg-surface text-primary shadow-2xs font-bold'
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
-            <User className="w-3.5 h-3.5" />
+            <User className="w-3.5 h-3.5 shrink-0" />
             <span>Faculty Schedule</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('rooms')}
-            className={`px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
               viewMode === 'rooms'
                 ? 'bg-surface text-primary shadow-2xs font-bold'
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
-            <Building className="w-3.5 h-3.5" />
+            <Building className="w-3.5 h-3.5 shrink-0" />
             <span>Room Occupancy</span>
           </button>
         </div>
@@ -564,7 +565,7 @@ export default function Timetable() {
               hasGenerated={hasGenerated}
               allocationsCount={allocations.length}
               isGenerating={isGenerating}
-              generationProgress={null}
+              generationProgress={generationProgress}
               onGenerate={handleGenerate}
             />
           ) : (

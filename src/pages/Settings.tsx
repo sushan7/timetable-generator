@@ -15,7 +15,7 @@ import {
   Info,
 } from 'lucide-react';
 import type { SchedulerSettings, BackupData, SubjectCategory, DayOfWeek } from '../types';
-import { storage, defaultSettings } from '../utils/storage';
+import { storage, safeStorage, defaultSettings } from '../utils/storage';
 import { calculateDetailedCapacityAnalysis, calculateWeeklyQuotas } from '../utils/scheduler';
 import { inferSubjectCategory } from '../utils/seedData';
 import AuditLogView from '../components/AuditLogView';
@@ -38,13 +38,18 @@ export default function SettingsView() {
 
   // Theme state
   const [currentTheme, setCurrentTheme] = useState<'light' | 'dark' | 'system'>(() => {
-    return (localStorage.getItem('theme') as 'light' | 'dark' | 'system') || 'system';
+    const saved = safeStorage.getItem('theme');
+    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
   });
 
   const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
     setCurrentTheme(newTheme);
-    localStorage.setItem('theme', newTheme);
-    if (newTheme === 'dark' || (newTheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    safeStorage.setItem('theme', newTheme);
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (newTheme === 'dark' || (newTheme === 'system' && prefersDark)) {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');

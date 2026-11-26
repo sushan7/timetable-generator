@@ -169,7 +169,9 @@ export default function FacultyManager() {
       storage.logAuditAction('FACULTY_UPDATE', {
         reason: `Updated faculty profile for ${currentFaculty.name}.`,
       });
-      setFeedback({ type: 'success', text: `Updated ${currentFaculty.name}'s profile.` });
+      const updateMsg = `Updated ${currentFaculty.name}'s profile.`;
+      setFeedback({ type: 'success', text: updateMsg });
+      toast.success(updateMsg);
     } else {
       const newFaculty: Faculty = {
         id: `fac_${crypto.randomUUID()}`,

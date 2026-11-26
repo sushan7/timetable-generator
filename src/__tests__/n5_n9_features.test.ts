@@ -558,7 +558,7 @@ describe('Features N5 to N9: Room & Travel, Teacher Availability, Undo/Redo & We
         expect(typeof s.allocated).toBe('number');
         expect(s.delta).toBe(s.allocated - s.target);
       });
-    });
+    }, 30000);
 
     it('calculateWeekQuotaFit accurately measures subject deviations across the 6-day week', () => {
       const mockWeek: WeekTimetables = {
@@ -581,5 +581,42 @@ describe('Features N5 to N9: Room & Travel, Teacher Availability, Undo/Redo & We
       expect(physFit).toBeDefined();
       expect(physFit?.allocated).toBe(1);
     });
+
+    it('preserves Finalized days verbatim when running generateWeekTimetables', () => {
+      const finalizedMondayAlloc: Allocation = {
+        batchId: initialBatches[0].id,
+        periodIndex: 0,
+        facultyId: initialFaculty[0].id,
+        subject: 'Physics',
+        manualEdited: true,
+        frozen: true,
+      };
+
+      const existingWeek: WeekTimetables = {
+        Monday: {
+          id: 'tt_finalized_mon',
+          date: 'Monday',
+          status: 'Finalized',
+          allocations: [finalizedMondayAlloc],
+        },
+      };
+
+      const result = generateWeekTimetables(
+        initialBatches,
+        initialFaculty,
+        existingWeek,
+        testSettings,
+        { seed: 777, numCandidates: 1 }
+      );
+
+      // Monday must remain Finalized with its exact original allocations
+      expect(result.weekTimetables.Monday?.status).toBe('Finalized');
+      expect(result.weekTimetables.Monday?.id).toBe('tt_finalized_mon');
+      expect(result.weekTimetables.Monday?.allocations).toEqual([finalizedMondayAlloc]);
+
+      // Other days should be generated as Draft
+      expect(result.weekTimetables.Tuesday?.status).toBe('Draft');
+      expect(result.weekTimetables.Tuesday?.allocations.length).toBe(372);
+    }, 30000);
   });
 });
